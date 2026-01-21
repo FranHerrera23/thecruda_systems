@@ -1,0 +1,49 @@
+{
+  "name": "ctd-podcast-automation",
+  "version": "1.0.0",
+  "description": "CTD Podcast clip processing automation system",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "setup": "ts-node src/cli/index.ts setup",
+    "process-clips": "ts-node src/cli/index.ts process-clips",
+    "process-clip": "ts-node src/cli/index.ts process-clip",
+    "regenerate": "ts-node src/cli/index.ts regenerate",
+    "dev": "ts-node src/cli/index.ts",
+    "lint": "eslint src/**/*.ts",
+    "test": "jest"
+  },
+  "keywords": [
+    "podcast",
+    "automation",
+    "google-drive",
+    "google-sheets",
+    "video-processing"
+  ],
+  "author": "CRUDA Systems",
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.32.0",
+    "@google-cloud/video-intelligence": "^5.0.0",
+    "commander": "^11.1.0",
+    "dotenv": "^16.3.1",
+    "googleapis": "^129.0.0",
+    "chalk": "^4.1.2",
+    "ora": "^5.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.0",
+    "ts-node": "^10.9.2",
+    "@typescript-eslint/eslint-plugin": "^6.13.0",
+    "@typescript-eslint/parser": "^6.13.0",
+    "eslint": "^8.55.0",
+    "jest": "^29.7.0",
+    "@types/jest": "^29.5.11",
+    "ts-jest": "^29.1.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
