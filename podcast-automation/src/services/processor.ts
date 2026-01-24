@@ -142,12 +142,8 @@ export class ClipProcessor {
         };
       }
 
-      // Add new row
-      const rowNumber = await this.services.sheets.addRow(
-        file.name,
-        this.services.drive.getShareableLink(file.id),
-        file.createdTime.split('T')[0]
-      );
+      // Add new row with filename and default platforms
+      const rowNumber = await this.services.sheets.addRow(file.name);
 
       const newRow = await this.services.sheets.getRow(rowNumber);
       if (!newRow) {
@@ -167,21 +163,13 @@ export class ClipProcessor {
 
   /**
    * Process a single row from the sheet
+   * Generates captions and updates status to Review
    */
   private async processRow(row: SheetRow): Promise<ProcessingResult> {
     const startTime = Date.now();
     const clip = this.createClipMetadataFromRow(row);
 
     try {
-      // Update status to processing
-      await this.services.sheets.updateStatus(row.rowNumber, 'processing');
-
-      // Extract file ID from Drive link
-      const fileId = this.extractFileIdFromLink(row.driveLink);
-      if (!fileId) {
-        throw new Error('Invalid Drive link');
-      }
-
       // Get transcription (using mock for now, can switch to real API)
       logger.info('Getting video transcription...');
       const transcription = await this.services.videoAnalyzer.mockTranscribe(row.filename);
@@ -190,12 +178,11 @@ export class ClipProcessor {
       logger.info('Generating captions...');
       const captions = await this.services.captionGenerator.generateCaptions(
         transcription.text,
-        `Filename: ${row.filename}`
+        `Filename: ${row.filename}\nPlatforms: ${row.platforms}`
       );
 
-      // Update sheet with captions
+      // Update sheet with captions (this also sets status to Review)
       await this.services.sheets.updateCaptions(row.rowNumber, captions);
-      await this.services.sheets.updateStatus(row.rowNumber, 'completed');
 
       const processingTime = Date.now() - startTime;
       logger.success(`Completed processing ${row.filename} in ${processingTime}ms`);
@@ -212,7 +199,6 @@ export class ClipProcessor {
 
       logger.error(`Failed to process ${row.filename}: ${errorMessage}`);
 
-      await this.services.sheets.updateStatus(row.rowNumber, 'error');
       await this.services.sheets.addNote(row.rowNumber, `Error: ${errorMessage}`);
 
       return {
@@ -239,8 +225,6 @@ export class ClipProcessor {
 
     logger.header(`Regenerating captions for row ${rowNumber}`);
 
-    await this.services.sheets.updateStatus(rowNumber, 'regenerating');
-
     try {
       // Get transcription again
       const transcription = await this.services.videoAnalyzer.mockTranscribe(row.filename);
@@ -248,11 +232,11 @@ export class ClipProcessor {
       // Generate new captions
       const captions = await this.services.captionGenerator.generateCaptions(
         transcription.text,
-        `Filename: ${row.filename}\n\nNote: Regenerating captions - please provide fresh, different variations.`
+        `Filename: ${row.filename}\nPlatforms: ${row.platforms}\n\nNote: Regenerating captions - please provide fresh, different variations.`
       );
 
+      // Update captions (sets status to Review)
       await this.services.sheets.updateCaptions(rowNumber, captions);
-      await this.services.sheets.updateStatus(rowNumber, 'completed');
       await this.services.sheets.addNote(rowNumber, 'Captions regenerated');
 
       logger.success(`Regenerated captions for row ${rowNumber}`);
@@ -265,7 +249,6 @@ export class ClipProcessor {
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      await this.services.sheets.updateStatus(rowNumber, 'error');
       await this.services.sheets.addNote(rowNumber, `Regeneration error: ${errorMessage}`);
 
       return {
@@ -297,11 +280,7 @@ export class ClipProcessor {
 
     for (const file of driveFiles) {
       if (!existingFilenames.has(file.name)) {
-        await this.services.sheets.addRow(
-          file.name,
-          this.services.drive.getShareableLink(file.id),
-          file.createdTime.split('T')[0]
-        );
+        await this.services.sheets.addRow(file.name);
         added++;
         logger.info(`Added new file: ${file.name}`);
       }
@@ -313,30 +292,47 @@ export class ClipProcessor {
 
   /**
    * Get processing status summary
+   * Status values: Draft | Review | Approved | Scheduled | Posted
    */
   async getStatus(): Promise<{
     total: number;
-    pending: number;
-    completed: number;
-    error: number;
-    processing: number;
+    draft: number;
+    review: number;
+    approved: number;
+    scheduled: number;
+    posted: number;
   }> {
     const rows = await this.services.sheets.getAllRows();
 
     const status = {
       total: rows.length,
-      pending: 0,
-      completed: 0,
-      error: 0,
-      processing: 0,
+      draft: 0,
+      review: 0,
+      approved: 0,
+      scheduled: 0,
+      posted: 0,
     };
 
     for (const row of rows) {
-      const s = row.status.toLowerCase();
-      if (s === 'completed') status.completed++;
-      else if (s === 'error') status.error++;
-      else if (s === 'processing' || s === 'regenerating') status.processing++;
-      else status.pending++;
+      switch (row.status) {
+        case 'Draft':
+          status.draft++;
+          break;
+        case 'Review':
+          status.review++;
+          break;
+        case 'Approved':
+          status.approved++;
+          break;
+        case 'Scheduled':
+          status.scheduled++;
+          break;
+        case 'Posted':
+          status.posted++;
+          break;
+        default:
+          status.draft++; // Empty or unknown = Draft
+      }
     }
 
     return status;
@@ -388,14 +384,19 @@ export class ClipProcessor {
   }
 
   private createClipMetadataFromRow(row: SheetRow): ClipMetadata {
-    const fileId = this.extractFileIdFromLink(row.driveLink) || '';
+    // Map sheet status to clip status
+    let clipStatus: ClipMetadata['status'] = 'pending';
+    if (row.status === 'Review' || row.status === 'Approved' || row.status === 'Scheduled' || row.status === 'Posted') {
+      clipStatus = 'completed';
+    }
+
     return {
       id: `clip_${row.rowNumber}`,
       filename: row.filename,
-      driveFileId: fileId,
-      uploadedAt: new Date(row.uploadDate),
-      processedAt: row.processedDate ? new Date(row.processedDate) : undefined,
-      status: row.status as ClipMetadata['status'] || 'pending',
+      driveFileId: '',
+      uploadedAt: new Date(),
+      processedAt: row.postDate ? new Date(row.postDate) : undefined,
+      status: clipStatus,
     };
   }
 

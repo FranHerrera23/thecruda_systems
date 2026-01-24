@@ -34,11 +34,10 @@ export interface KeyMoment {
 }
 
 export interface GeneratedCaptions {
-  instagram: SocialCaption;
-  tiktok: SocialCaption;
-  youtube: SocialCaption;
-  twitter: SocialCaption;
-  linkedin: SocialCaption;
+  instagram: SocialCaption;  // IG
+  linkedin: SocialCaption;   // LI
+  youtube: SocialCaption;    // YT
+  tiktok: SocialCaption;     // TK
 }
 
 export interface SocialCaption {
@@ -49,26 +48,25 @@ export interface SocialCaption {
 }
 
 export type SocialPlatform =
-  | 'instagram'
-  | 'tiktok'
-  | 'youtube'
-  | 'twitter'
-  | 'linkedin';
+  | 'instagram'   // IG
+  | 'linkedin'    // LI
+  | 'youtube'     // YT
+  | 'tiktok';     // TK
 
 export interface SheetRow {
   rowNumber: number;
   filename: string;
-  driveLink: string;
-  uploadDate: string;
-  status: string;
-  instagramCaption: string;
-  tiktokCaption: string;
-  youtubeCaption: string;
-  twitterCaption: string;
-  linkedinCaption: string;
-  processedDate: string;
+  status: SheetStatus;
+  platforms: string;  // Comma-separated: IG, LI, YT, TK
+  captionIG: string;
+  captionLI: string;
+  captionYT: string;
+  captionTK: string;
+  postDate: string;
   notes: string;
 }
+
+export type SheetStatus = 'Draft' | 'Review' | 'Approved' | 'Scheduled' | 'Posted' | '';
 
 export interface ProcessingResult {
   success: boolean;

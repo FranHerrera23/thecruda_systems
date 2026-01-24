@@ -5,26 +5,25 @@
 
 import { google, sheets_v4 } from 'googleapis';
 import type { OAuth2Client } from 'google-auth-library';
-import type { GoogleConfig, SheetRow, GeneratedCaptions } from '../types';
+import type { GoogleConfig, SheetRow, GeneratedCaptions, SheetStatus } from '../types';
 import { logger } from '../utils/logger';
 
-// Sheet column mapping (0-indexed)
+// Sheet column mapping (0-indexed) - matches CTD Content Tracker format
+// Columns: Filename | Status | Platforms | Caption_IG | Caption_LI | Caption_YT | Caption_TK | Post_Date | Notes
 const COLUMNS = {
-  FILENAME: 0,
-  DRIVE_LINK: 1,
-  UPLOAD_DATE: 2,
-  STATUS: 3,
-  INSTAGRAM_CAPTION: 4,
-  TIKTOK_CAPTION: 5,
-  YOUTUBE_CAPTION: 6,
-  TWITTER_CAPTION: 7,
-  LINKEDIN_CAPTION: 8,
-  PROCESSED_DATE: 9,
-  NOTES: 10,
+  FILENAME: 0,        // A
+  STATUS: 1,          // B - Draft | Review | Approved | Scheduled | Posted
+  PLATFORMS: 2,       // C - Comma-separated: IG, LI, YT, TK
+  CAPTION_IG: 3,      // D - Instagram caption
+  CAPTION_LI: 4,      // E - LinkedIn caption
+  CAPTION_YT: 5,      // F - YouTube caption
+  CAPTION_TK: 6,      // G - TikTok caption
+  POST_DATE: 7,       // H - Date posted/scheduled
+  NOTES: 8,           // I - Notes for Claude Code flags or manual context
 };
 
 // Column letters for easy reference
-const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
+const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
 
 export class GoogleSheetsService {
   private sheets: sheets_v4.Sheets | null = null;
@@ -52,7 +51,7 @@ export class GoogleSheetsService {
 
     const response = await this.sheets.spreadsheets.values.get({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!A2:K`,
+      range: `${this.config.sheetName}!A2:I`,
     });
 
     const rows = response.data.values || [];
@@ -62,12 +61,12 @@ export class GoogleSheetsService {
   }
 
   /**
-   * Get rows that need processing (status = 'pending' or empty)
+   * Get rows that need processing (status = 'Draft' or empty)
    */
   async getPendingRows(): Promise<SheetRow[]> {
     const allRows = await this.getAllRows();
     return allRows.filter(
-      (row) => !row.status || row.status.toLowerCase() === 'pending'
+      (row) => !row.status || row.status === 'Draft'
     );
   }
 
@@ -81,7 +80,7 @@ export class GoogleSheetsService {
 
     const response = await this.sheets.spreadsheets.values.get({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!A${rowNumber}:K${rowNumber}`,
+      range: `${this.config.sheetName}!A${rowNumber}:I${rowNumber}`,
     });
 
     const rows = response.data.values || [];
@@ -110,6 +109,7 @@ export class GoogleSheetsService {
 
   /**
    * Update row with generated captions
+   * Columns: D=Caption_IG, E=Caption_LI, F=Caption_YT, G=Caption_TK
    */
   async updateCaptions(
     rowNumber: number,
@@ -123,44 +123,47 @@ export class GoogleSheetsService {
       return `${caption.caption}\n\n${caption.hashtags.map((h) => `#${h}`).join(' ')}`;
     };
 
+    // Order: IG, LI, YT, TK (columns D, E, F, G)
     const values = [
       [
         formatCaption(captions.instagram),
-        formatCaption(captions.tiktok),
-        formatCaption(captions.youtube),
-        formatCaption(captions.twitter),
         formatCaption(captions.linkedin),
-        new Date().toISOString().split('T')[0],
+        formatCaption(captions.youtube),
+        formatCaption(captions.tiktok),
       ],
     ];
 
     await this.sheets.spreadsheets.values.update({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!E${rowNumber}:J${rowNumber}`,
+      range: `${this.config.sheetName}!D${rowNumber}:G${rowNumber}`,
       valueInputOption: 'RAW',
       requestBody: { values },
     });
+
+    // Also update status to Review after generating captions
+    await this.updateStatus(rowNumber, 'Review');
 
     logger.info(`Updated captions for row ${rowNumber}`);
   }
 
   /**
    * Add a new row for a new clip
+   * Columns: Filename | Status | Platforms | Caption_IG | Caption_LI | Caption_YT | Caption_TK | Post_Date | Notes
    */
   async addRow(
     filename: string,
-    driveLink: string,
-    uploadDate: string
+    platforms: string = 'IG, LI, YT, TK'
   ): Promise<number> {
     if (!this.sheets) {
       throw new Error('Sheets not initialized');
     }
 
-    const values = [[filename, driveLink, uploadDate, 'pending', '', '', '', '', '', '', '']];
+    // Default status is Draft, all caption columns empty
+    const values = [[filename, 'Draft', platforms, '', '', '', '', '', '']];
 
     const response = await this.sheets.spreadsheets.values.append({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!A:K`,
+      range: `${this.config.sheetName}!A:I`,
       valueInputOption: 'RAW',
       requestBody: { values },
     });
@@ -213,6 +216,7 @@ export class GoogleSheetsService {
 
   /**
    * Setup sheet headers if not present
+   * Matches CTD Content Tracker format
    */
   async setupHeaders(): Promise<void> {
     if (!this.sheets) {
@@ -222,22 +226,20 @@ export class GoogleSheetsService {
     const headers = [
       [
         'Filename',
-        'Drive Link',
-        'Upload Date',
         'Status',
-        'Instagram Caption',
-        'TikTok Caption',
-        'YouTube Caption',
-        'Twitter Caption',
-        'LinkedIn Caption',
-        'Processed Date',
+        'Platforms',
+        'Caption_IG',
+        'Caption_LI',
+        'Caption_YT',
+        'Caption_TK',
+        'Post_Date',
         'Notes',
       ],
     ];
 
     await this.sheets.spreadsheets.values.update({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!A1:K1`,
+      range: `${this.config.sheetName}!A1:I1`,
       valueInputOption: 'RAW',
       requestBody: { values: headers },
     });
@@ -266,15 +268,13 @@ export class GoogleSheetsService {
     return {
       rowNumber,
       filename: row[COLUMNS.FILENAME] || '',
-      driveLink: row[COLUMNS.DRIVE_LINK] || '',
-      uploadDate: row[COLUMNS.UPLOAD_DATE] || '',
-      status: row[COLUMNS.STATUS] || '',
-      instagramCaption: row[COLUMNS.INSTAGRAM_CAPTION] || '',
-      tiktokCaption: row[COLUMNS.TIKTOK_CAPTION] || '',
-      youtubeCaption: row[COLUMNS.YOUTUBE_CAPTION] || '',
-      twitterCaption: row[COLUMNS.TWITTER_CAPTION] || '',
-      linkedinCaption: row[COLUMNS.LINKEDIN_CAPTION] || '',
-      processedDate: row[COLUMNS.PROCESSED_DATE] || '',
+      status: (row[COLUMNS.STATUS] || '') as SheetRow['status'],
+      platforms: row[COLUMNS.PLATFORMS] || 'IG, LI, YT, TK',
+      captionIG: row[COLUMNS.CAPTION_IG] || '',
+      captionLI: row[COLUMNS.CAPTION_LI] || '',
+      captionYT: row[COLUMNS.CAPTION_YT] || '',
+      captionTK: row[COLUMNS.CAPTION_TK] || '',
+      postDate: row[COLUMNS.POST_DATE] || '',
       notes: row[COLUMNS.NOTES] || '',
     };
   }

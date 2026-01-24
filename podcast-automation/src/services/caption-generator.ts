@@ -9,11 +9,10 @@ import { buildCaptionPrompt, buildAnalysisPrompt } from '../prompts/voice-guidel
 import { logger } from '../utils/logger';
 
 interface RawCaptionResponse {
-  instagram?: { caption?: string; hashtags?: string[] };
-  tiktok?: { caption?: string; hashtags?: string[] };
-  youtube?: { caption?: string; hashtags?: string[] };
-  twitter?: { caption?: string; hashtags?: string[] };
-  linkedin?: { caption?: string; hashtags?: string[] };
+  instagram?: { caption?: string; hashtags?: string[] };  // IG
+  linkedin?: { caption?: string; hashtags?: string[] };   // LI
+  youtube?: { caption?: string; hashtags?: string[] };    // YT
+  tiktok?: { caption?: string; hashtags?: string[] };     // TK
 }
 
 interface VideoAnalysisResponse {
@@ -229,12 +228,12 @@ Return ONLY a JSON object with "caption" and "hashtags" fields.`;
 
       const data = JSON.parse(jsonMatch[0]) as RawCaptionResponse;
 
+      // Platforms: IG, LI, YT, TK
       return {
         instagram: this.formatCaption('instagram', data.instagram || {}),
-        tiktok: this.formatCaption('tiktok', data.tiktok || {}),
-        youtube: this.formatCaption('youtube', data.youtube || {}),
-        twitter: this.formatCaption('twitter', data.twitter || {}),
         linkedin: this.formatCaption('linkedin', data.linkedin || {}),
+        youtube: this.formatCaption('youtube', data.youtube || {}),
+        tiktok: this.formatCaption('tiktok', data.tiktok || {}),
       };
     } catch (error) {
       logger.error('Failed to parse caption response', error);

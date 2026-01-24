@@ -64,9 +64,11 @@ program
           const status = await processor.getStatus();
           console.log(chalk.cyan('\nCurrent Status:'));
           console.log(`  Total clips: ${status.total}`);
-          console.log(`  Pending: ${chalk.yellow(status.pending)}`);
-          console.log(`  Completed: ${chalk.green(status.completed)}`);
-          console.log(`  Errors: ${chalk.red(status.error)}`);
+          console.log(`  Draft: ${chalk.yellow(status.draft)}`);
+          console.log(`  Review: ${chalk.blue(status.review)}`);
+          console.log(`  Approved: ${chalk.green(status.approved)}`);
+          console.log(`  Scheduled: ${chalk.cyan(status.scheduled)}`);
+          console.log(`  Posted: ${chalk.gray(status.posted)}`);
         }
       } else if (options.auth) {
         // Start OAuth flow
@@ -315,10 +317,11 @@ program
       console.log(chalk.cyan('\n📊 CTD Podcast Automation Status\n'));
       console.log(chalk.gray('─'.repeat(40)));
       console.log(`  Total clips:    ${status.total}`);
-      console.log(`  Pending:        ${chalk.yellow(status.pending)}`);
-      console.log(`  Processing:     ${chalk.blue(status.processing)}`);
-      console.log(`  Completed:      ${chalk.green(status.completed)}`);
-      console.log(`  Errors:         ${chalk.red(status.error)}`);
+      console.log(`  Draft:          ${chalk.yellow(status.draft)}`);
+      console.log(`  Review:         ${chalk.blue(status.review)}`);
+      console.log(`  Approved:       ${chalk.green(status.approved)}`);
+      console.log(`  Scheduled:      ${chalk.cyan(status.scheduled)}`);
+      console.log(`  Posted:         ${chalk.gray(status.posted)}`);
       console.log(chalk.gray('─'.repeat(40)));
       console.log();
     } catch (error) {
