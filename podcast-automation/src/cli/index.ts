@@ -199,11 +199,16 @@ program
           console.log(chalk.gray('─'.repeat(50)));
 
           console.log(chalk.bold('\nInstagram:'));
-          console.log(result.captions.instagram.caption);
-          console.log(chalk.gray(`Hashtags: ${result.captions.instagram.hashtags.map((h) => `#${h}`).join(' ')}`));
+          console.log(result.captions.instagram);
 
-          console.log(chalk.bold('\nTwitter:'));
-          console.log(result.captions.twitter.caption);
+          console.log(chalk.bold('\nLinkedIn:'));
+          console.log(result.captions.linkedin);
+
+          console.log(chalk.bold('\nYouTube:'));
+          console.log(result.captions.youtube);
+
+          console.log(chalk.bold('\nTikTok:'));
+          console.log(result.captions.tiktok);
         }
       } else {
         console.log(chalk.red(`\n✗ Failed to process: ${result.error}\n`));
