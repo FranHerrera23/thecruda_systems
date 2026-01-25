@@ -37,6 +37,9 @@ export function loadConfig(): Config {
     anthropic: {
       apiKey: getEnvVar('ANTHROPIC_API_KEY'),
     },
+    openai: {
+      apiKey: getEnvVar('OPENAI_API_KEY', false) || '',
+    },
     processing: {
       maxClipsPerRun: getEnvVarNumber('MAX_CLIPS_PER_RUN', 10),
       processDelayMs: getEnvVarNumber('PROCESS_DELAY_MS', 2000),

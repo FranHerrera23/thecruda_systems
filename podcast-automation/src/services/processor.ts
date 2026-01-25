@@ -14,6 +14,7 @@ import { GoogleDriveService } from './google-drive';
 import { GoogleSheetsService } from './google-sheets';
 import { VideoAnalyzerService } from './video-analyzer';
 import { CaptionGeneratorService } from './caption-generator';
+import { TranscriptionService } from './transcription';
 import { logger } from '../utils/logger';
 
 export interface ProcessorServices {
@@ -21,6 +22,7 @@ export interface ProcessorServices {
   sheets: GoogleSheetsService;
   videoAnalyzer: VideoAnalyzerService;
   captionGenerator: CaptionGeneratorService;
+  transcription: TranscriptionService | null;
 }
 
 export class ClipProcessor {
@@ -36,6 +38,9 @@ export class ClipProcessor {
       sheets: new GoogleSheetsService(config.google),
       videoAnalyzer: new VideoAnalyzerService(),
       captionGenerator: new CaptionGeneratorService(config.anthropic),
+      transcription: config.openai.apiKey
+        ? new TranscriptionService(config.openai.apiKey)
+        : null,
     };
   }
 
@@ -163,29 +168,57 @@ export class ClipProcessor {
 
   /**
    * Process a single row from the sheet
-   * Generates captions and updates status to Review
+   * Downloads video, transcribes with Whisper, generates captions
    */
   private async processRow(row: SheetRow): Promise<ProcessingResult> {
     const startTime = Date.now();
     const clip = this.createClipMetadataFromRow(row);
 
     try {
-      // Get transcription (using mock for now, can switch to real API)
-      logger.info('Getting video transcription...');
-      const transcription = await this.services.videoAnalyzer.mockTranscribe(row.filename);
+      let transcriptText: string;
 
-      // Generate captions
-      logger.info('Generating captions...');
+      // Check if transcription service is available (OpenAI API key configured)
+      if (this.services.transcription) {
+        // Find file in Drive by filename
+        logger.info('Finding video in Drive...');
+        const driveFiles = await this.services.drive.listVideoFiles();
+        const driveFile = driveFiles.find((f) => f.name === row.filename);
+
+        if (!driveFile) {
+          throw new Error(`Video file "${row.filename}" not found in Drive folder`);
+        }
+
+        // Download video content
+        logger.info('Downloading video from Drive...');
+        const videoBuffer = await this.services.drive.getFileContent(driveFile.id);
+        logger.info(`Downloaded ${(videoBuffer.length / 1024 / 1024).toFixed(2)} MB`);
+
+        // Transcribe with Whisper
+        logger.info('Transcribing video with Whisper...');
+        transcriptText = await this.services.transcription.transcribeFromBuffer(
+          videoBuffer,
+          row.filename
+        );
+        logger.info(`Transcription complete: ${transcriptText.length} characters`);
+      } else {
+        // Fallback to mock transcription if no OpenAI API key
+        logger.warn('No OpenAI API key configured - using filename-based analysis');
+        const mockResult = await this.services.videoAnalyzer.mockTranscribe(row.filename);
+        transcriptText = mockResult.text;
+      }
+
+      // Generate captions from real transcript
+      logger.info('Generating captions with Claude...');
       const captions = await this.services.captionGenerator.generateCaptions(
-        transcription.text,
+        transcriptText,
         `Filename: ${row.filename}\nPlatforms: ${row.platforms}`
       );
 
-      // Update sheet with captions (this also sets status to Review)
+      // Update sheet with captions
       await this.services.sheets.updateCaptions(row.rowNumber, captions);
 
       const processingTime = Date.now() - startTime;
-      logger.success(`Completed processing ${row.filename} in ${processingTime}ms`);
+      logger.success(`Completed processing ${row.filename} in ${(processingTime / 1000).toFixed(1)}s`);
 
       return {
         success: true,
@@ -226,16 +259,36 @@ export class ClipProcessor {
     logger.header(`Regenerating captions for row ${rowNumber}`);
 
     try {
-      // Get transcription again
-      const transcription = await this.services.videoAnalyzer.mockTranscribe(row.filename);
+      let transcriptText: string;
+
+      // Check if transcription service is available
+      if (this.services.transcription) {
+        const driveFiles = await this.services.drive.listVideoFiles();
+        const driveFile = driveFiles.find((f) => f.name === row.filename);
+
+        if (driveFile) {
+          logger.info('Downloading and transcribing video...');
+          const videoBuffer = await this.services.drive.getFileContent(driveFile.id);
+          transcriptText = await this.services.transcription.transcribeFromBuffer(
+            videoBuffer,
+            row.filename
+          );
+        } else {
+          const mockResult = await this.services.videoAnalyzer.mockTranscribe(row.filename);
+          transcriptText = mockResult.text;
+        }
+      } else {
+        const mockResult = await this.services.videoAnalyzer.mockTranscribe(row.filename);
+        transcriptText = mockResult.text;
+      }
 
       // Generate new captions
       const captions = await this.services.captionGenerator.generateCaptions(
-        transcription.text,
+        transcriptText,
         `Filename: ${row.filename}\nPlatforms: ${row.platforms}\n\nNote: Regenerating captions - please provide fresh, different variations.`
       );
 
-      // Update captions (sets status to Review)
+      // Update captions
       await this.services.sheets.updateCaptions(rowNumber, captions);
       await this.services.sheets.addNote(rowNumber, 'Captions regenerated');
 

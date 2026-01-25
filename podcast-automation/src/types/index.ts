@@ -79,8 +79,13 @@ export interface ProcessingResult {
 export interface Config {
   google: GoogleConfig;
   anthropic: AnthropicConfig;
+  openai: OpenAIConfig;
   processing: ProcessingConfig;
   logging: LoggingConfig;
+}
+
+export interface OpenAIConfig {
+  apiKey: string;
 }
 
 export interface GoogleConfig {
