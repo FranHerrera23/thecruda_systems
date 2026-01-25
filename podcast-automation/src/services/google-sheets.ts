@@ -8,22 +8,26 @@ import type { OAuth2Client } from 'google-auth-library';
 import type { GoogleConfig, SheetRow, GeneratedCaptions, SheetStatus } from '../types';
 import { logger } from '../utils/logger';
 
-// Sheet column mapping (0-indexed) - matches CTD Content Tracker format
-// Columns: Filename | Status | Platforms | Caption_IG | Caption_LI | Caption_YT | Caption_TK | Post_Date | Notes
+// Sheet column mapping (0-indexed) - matches CTD Content Tracker ACTUAL format
+// Columns: Filename | Episode_Number | Guest_Name | Guest_Company | Topic_Hook | Duration | Platforms | Caption_IG | Caption_LI | Caption_YT_Title | Caption_YT_Description | Caption_TK | Status
 const COLUMNS = {
-  FILENAME: 0,        // A
-  STATUS: 1,          // B - Draft | Review | Approved | Scheduled | Posted
-  PLATFORMS: 2,       // C - Comma-separated: IG, LI, YT, TK
-  CAPTION_IG: 3,      // D - Instagram caption
-  CAPTION_LI: 4,      // E - LinkedIn caption
-  CAPTION_YT: 5,      // F - YouTube caption
-  CAPTION_TK: 6,      // G - TikTok caption
-  POST_DATE: 7,       // H - Date posted/scheduled
-  NOTES: 8,           // I - Notes for Claude Code flags or manual context
+  FILENAME: 0,              // A
+  EPISODE_NUMBER: 1,        // B
+  GUEST_NAME: 2,            // C
+  GUEST_COMPANY: 3,         // D
+  TOPIC_HOOK: 4,            // E
+  DURATION: 5,              // F
+  PLATFORMS: 6,             // G
+  CAPTION_IG: 7,            // H - Instagram caption
+  CAPTION_LI: 8,            // I - LinkedIn caption
+  CAPTION_YT_TITLE: 9,      // J - YouTube title
+  CAPTION_YT_DESC: 10,      // K - YouTube description
+  CAPTION_TK: 11,           // L - TikTok caption
+  STATUS: 12,               // M - Status
 };
 
 // Column letters for easy reference
-const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
 
 export class GoogleSheetsService {
   private sheets: sheets_v4.Sheets | null = null;
@@ -51,7 +55,7 @@ export class GoogleSheetsService {
 
     const response = await this.sheets.spreadsheets.values.get({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!A2:I`,
+      range: `${this.config.sheetName}!A2:M`,
     });
 
     const rows = response.data.values || [];
@@ -109,7 +113,7 @@ export class GoogleSheetsService {
 
   /**
    * Update row with generated captions
-   * Columns: D=Caption_IG, E=Caption_LI, F=Caption_YT, G=Caption_TK
+   * Columns: H=Caption_IG, I=Caption_LI, J=Caption_YT_Title, K=Caption_YT_Description, L=Caption_TK
    */
   async updateCaptions(
     rowNumber: number,
@@ -123,24 +127,25 @@ export class GoogleSheetsService {
       return `${caption.caption}\n\n${caption.hashtags.map((h) => `#${h}`).join(' ')}`;
     };
 
-    // Order: IG, LI, YT, TK (columns D, E, F, G)
+    // Order: IG, LI, YT_Title, YT_Description, TK (columns H, I, J, K, L)
     const values = [
       [
-        formatCaption(captions.instagram),
-        formatCaption(captions.linkedin),
-        formatCaption(captions.youtube),
-        formatCaption(captions.tiktok),
+        formatCaption(captions.instagram),    // H - Caption_IG
+        formatCaption(captions.linkedin),     // I - Caption_LI
+        captions.youtube.caption.split('\n')[0] || captions.youtube.caption, // J - Caption_YT_Title (first line)
+        formatCaption(captions.youtube),      // K - Caption_YT_Description
+        formatCaption(captions.tiktok),       // L - Caption_TK
       ],
     ];
 
     await this.sheets.spreadsheets.values.update({
       spreadsheetId: this.config.sheetId,
-      range: `${this.config.sheetName}!D${rowNumber}:G${rowNumber}`,
+      range: `${this.config.sheetName}!H${rowNumber}:L${rowNumber}`,
       valueInputOption: 'RAW',
       requestBody: { values },
     });
 
-    // Also update status to Review after generating captions
+    // Also update status to Review after generating captions (column M)
     await this.updateStatus(rowNumber, 'Review');
 
     logger.info(`Updated captions for row ${rowNumber}`);
